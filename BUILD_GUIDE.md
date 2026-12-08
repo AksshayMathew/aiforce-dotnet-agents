@@ -223,3 +223,107 @@ Create `dotnet_vulnerability_prompt` with `kit/6-vulnerability-agent/system-prom
 | 3 | Attach `not-dotnet.zip` | "No C#/.NET code was found..." |
 
 In test 2, **Trace** should show the tool call.
+
+---
+
+# The use case: .NET Codebase Health Check (orchestration)
+
+All three agents must be **published**.
+
+```
+Start {repo_url}
+  -> Tool node: read_code                      -> {code_digest}
+     -> Router: is_dotnet
+          usable  -> summarize                 -> {code_summary}
+                     -> analyze_dependencies   -> {dependency_report}
+                        -> assess_vulnerabilities -> {vulnerability_report}
+          default -> explain_problem
+```
+
+The tool runs once and every agent receives the same `{code_digest}`. Later agents also receive earlier reports.
+This version takes a **GitHub URL**. ZIP upload in the workflow is tested afterwards.
+
+## Create it
+
+**Build Your Own Use Case** > select **Graphical Pattern**, paste this, then submit:
+
+```text
+.NET Codebase Health Check: read a C#/.NET repository from a GitHub URL with the dotnet_code_ingest tool. If it contains C# code, run dotnet_summarizer, then dotnet_dependency_analyzer, then dotnet_vulnerability_assessor, one after another. Otherwise explain the problem.
+```
+
+The planner draws a first version. Edit or replace its nodes so they match the following exactly.
+
+## Nodes
+
+**Start**
+- Display Text: `Enter the public GitHub URL of a C#/.NET repository.`
+- Output: `repo_url`
+
+**read_code** (Tool node, after Start)
+- Tool: `dotnet_code_ingest`
+- source: `{repo_url}`
+- Output: `code_digest`
+
+**is_dotnet** (Router node, after read_code)
+- Section name: `usable`
+- Condition 1: Field `code_digest`, contains, `STATUS: OK`
+- OR condition 2: Field `code_digest`, contains, `STATUS: PARTIAL`
+- Anything else follows the default path.
+
+**summarize** (Agentic node, after is_dotnet (usable))
+- Agent: `dotnet_summarizer`
+- Task:
+  ```text
+  Summarize the codebase. The input is a code digest already produced by dotnet_code_ingest, so do not call that tool. Search the knowledge base once, then write your report.
+  ```
+- Input: `{code_digest}`
+- Output: `code_summary`
+
+**analyze_dependencies** (Agentic node, after summarize)
+- Agent: `dotnet_dependency_analyzer`
+- Task: `Analyze the dependencies of this codebase.`
+- Input:
+  ```text
+  CODE DIGEST:
+  {code_digest}
+
+  SUMMARY FROM PREVIOUS AGENT:
+  {code_summary}
+  ```
+- Output: `dependency_report`
+
+**assess_vulnerabilities** (Agentic node, after analyze_dependencies)
+- Agent: `dotnet_vulnerability_assessor`
+- Task:
+  ```text
+  Assess the vulnerabilities of this codebase. In the digest, [MASKED SECRET] marks a hard-coded secret that was hidden, so report it as a finding.
+  ```
+- Input:
+  ```text
+  CODE DIGEST:
+  {code_digest}
+
+  SUMMARY:
+  {code_summary}
+
+  DEPENDENCY REPORT:
+  {dependency_report}
+  ```
+- Output: `vulnerability_report`
+
+**explain_problem** (Agentic node, after is_dotnet (default))
+- Agent: `dotnet_summarizer`
+- Task: `The input is a result from dotnet_code_ingest that has no usable C# code. Give the matching fixed reply. Do not call any tool.`
+- Input: `{code_digest}`
+- Output: `problem_message`
+
+## Test, then publish
+
+**Save As Draft**, then **Test Workflow**.
+
+| # | URL | Expected |
+|---|---|---|
+| 1 | `https://github.com/AksshayMathew/aiforce-dotnet-agents/tree/main/kit/1-sample-code/OrderDesk` | Three reports in order: summary, dependencies, vulnerabilities |
+| 2 | `https://github.com/octocat/Hello-World` | Only the "No C#/.NET code was found" message |
+
+Check **Trace**, then **Publish**: name `.NET Codebase Health Check`, pick a catalogue and category, leave **A2A** off.
