@@ -142,3 +142,40 @@ Click **Trace** after test 3 or 7 to confirm the tool was really called.
 
 Publish only after we have reviewed the results: the docs say an edited, published agent has to be
 published again under a different name.
+
+---
+
+# Agent 2: Dependency Analysis
+
+No tool and no RAG. It needs only a prompt.
+
+## Prompt
+
+1. **Prompt Studio** > **New Prompt**. Name: `dotnet_dependency_prompt`.
+2. System Prompt: paste all of `kit/5-dependency-agent/system-prompt.txt`.
+3. User Prompt:
+   ```text
+   Handle the user's message by following your instructions.
+   ```
+4. **Save & Test Prompt** > **Proceed** > **Evaluate** (basic evaluators, LLM Judge off) > **Publish**.
+
+## Agent
+
+1. **Agentic AI Studio** > **New Agent** > **AIForce Agent**. Name: `dotnet_dependency_analyzer`.
+2. Description:
+   ```text
+   Analyzes the dependencies of C#/.NET codebases: NuGet packages and versions, project references, unused or redundant packages. Use it after summarization and before vulnerability assessment. It does not rate security risks.
+   ```
+3. Design Pattern **Reflection**, Framework **LangGraph**, Human Input Mode **Never**, Max Consecutive Reply **10**.
+4. **AI Force Library**: add only the prompt `dotnet_dependency_prompt`.
+5. **Save Configuration & Test Agent**.
+
+## Tests
+
+| # | Input | Expected |
+|---|---|---|
+| 1 | `hello` | Asks for a ZIP file |
+| 2 | Attach `OrderDesk.zip`, type `Analyze the dependencies` | The 4 packages with exact versions, Api depends on Core |
+| 3 | Attach `not-dotnet.zip` | "No C#/.NET code was found..." |
+
+For test 2, compare with the **Dependencies** section of `EXPECTED-FINDINGS.md`.
