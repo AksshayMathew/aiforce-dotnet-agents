@@ -17,6 +17,17 @@ Where the model is asked for, pick your project's LLM.
 
 The text blocks in this guide (descriptions, test values) are typed or pasted into the box named in that step.
 
+## How the three pieces connect
+
+The agent is where they meet. The tool and RAG do not call each other; the **prompt** tells the agent when to use each.
+
+```
+Your URL -> agent (follows the PROMPT) -> TOOL returns a code digest
+         -> agent searches the RAG using what the digest shows -> report
+```
+
+So the Prompt field inside RAG Studio stays empty. The instructions live in the agent's prompt.
+
 ## Get the files on the office laptop
 
 ```powershell
@@ -66,7 +77,6 @@ Test B also tells us whether AI Force can reach GitHub. If it shows `STATUS: ERR
 2. **Select Collection** > **+ New Collection**.
    - Collection name: `dnhc_guides`
    - Data source: **Local**, then add the three files from `3-rag-documents`
-   - If `.md` is rejected, rename the files to `.txt`
    - **Embeddings: On**. Pick the embedding model. Chunk size `500`, overlap `75`, default node parser
    - **Save**, then wait until the embedding status shows **Success**
 3. Description:
@@ -123,6 +133,8 @@ If ZIP is rejected or the agent cannot read it, photograph it. We will adjust.
 Click **Trace** after test 3 or 7 to confirm the tool was really called.
 
 **Send me:** photos of tests 3 and 4.
+
+**Check the connection:** in test 7, **Trace** should show a tool call and then a knowledge search, and the report should end with **Guidance used**.
 
 Publish only after we have reviewed the results: the docs say an edited, published agent has to be
 published again under a different name.
