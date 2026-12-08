@@ -2,25 +2,71 @@
 
 Each grey block has a copy button at its top right. Paste it into the box named above it, **replacing** what is there.
 
-## Do this now: Assess vulnerabilities node
+## Do this now: fix the package check
 
-Change only the **Task** box. This fixes the jumbled text and asks the agent to run the package check properly.
+**Why:** when the agent calls the lookup tool, AI Force answers `422: Missing required input: packages`, even though the agent sent the packages. So the workflow runs the tool itself, in its own **Tool node**, the same way `read_code` does, and hands the result to the agent.
+
+### Step 1. Add a Tool node
+
+| Field | Value |
+|---|---|
+| Node type | Tool |
+| Name | `check_packages` |
+| Tool | `dotnet_vulnerability_lookup` |
+| Execute After | **Analyze dependencies** AND **read_code** |
+| Output | `advisory_results` |
+
+**packages** (the tool's input box)
+
+```text
+{code_digest}
+```
+
+### Step 2. Change the Assess vulnerabilities node
+
+**Execute After:** **check_packages** AND **Analyze dependencies** AND **read_code**
 
 **Task**
 
 ```text
 Assess the vulnerabilities of this codebase. In the digest, [MASKED SECRET] marks a hard-coded secret that was hidden, so report it as a finding.
 
-Before writing the report, call the tool dotnet_vulnerability_lookup exactly once. Its input "packages" must be one line of text listing every NuGet package and version from the dependency report, in this form: Name 1.2.3; OtherName 4.5.6
+The package check has already been run for you. Its output is under ADVISORY RESULTS in the input: treat it as the result of dotnet_vulnerability_lookup. Skip step 2 of your workflow and do not call any tool.
 
-Formatting: do not use any tables, use lists instead. In "Vulnerable packages" write one bullet per advisory with package, version, advisory ID, severity and fixed-in version. In "Code and configuration findings" write one numbered item per finding with Severity, File (file name only, not the full path), Evidence and Fix on separate lines.
+This replaces the table instructions in your report format: never write a table or the | character. In "Vulnerable packages" write one bullet per advisory:
+- Package version: advisory ID, severity, fixed in version
+In "Code and configuration findings" write each finding like this, using the file name only, not the full path:
+1. Severity: weakness
+   - File:
+   - Evidence:
+   - Fix:
 ```
 
-Save the node, click **Save As Draft**, then run:
+**Input**
+
+```text
+CODE DIGEST:
+{code_digest}
+
+SUMMARY:
+{code_summary}
+
+DEPENDENCY REPORT:
+{dependency_report}
+
+ADVISORY RESULTS:
+{advisory_results}
+```
+
+### Step 3. Run it
+
+Save both nodes, click **Save As Draft**, then **Test Workflow** with:
 
 ```text
 https://github.com/AksshayMathew/aiforce-dotnet-agents/tree/main/kit/1-sample-code/OrderDesk
 ```
+
+In **Trace**, the `check_packages` output should start with `STATUS: OK`.
 
 Expected under "Vulnerable packages":
 
@@ -29,9 +75,9 @@ Expected under "Vulnerable packages":
 - System.Text.RegularExpressions 4.3.0: one High, fixed in 4.3.1
 - Swashbuckle.AspNetCore 6.5.0: none found
 
-If it still says the check could not be performed, open **Trace**, open the **Assess vulnerabilities** step, and photograph the input and output of `dotnet_vulnerability_lookup`.
+If `check_packages` shows an error instead, photograph its input and output.
 
-## All node settings, for reference
+## The other nodes (no change)
 
 The **Start** node's output is always `user_input`.
 
@@ -79,23 +125,6 @@ CODE DIGEST:
 
 SUMMARY FROM PREVIOUS AGENT:
 {code_summary}
-```
-
-### Assess vulnerabilities
-
-Agent `dotnet_vulnerability_assessor`, execute after **Analyze dependencies** AND **read_code**, output `vulnerability_report`. The Task is at the top of this page.
-
-**Input**
-
-```text
-CODE DIGEST:
-{code_digest}
-
-SUMMARY:
-{code_summary}
-
-DEPENDENCY REPORT:
-{dependency_report}
 ```
 
 ## Later: handle non-.NET input

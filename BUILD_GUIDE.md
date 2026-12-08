@@ -235,10 +235,12 @@ Start {user_input}
   -> Tool node: read_code             -> {code_digest}
      -> Summarize codebase            -> {code_summary}
         -> Analyze dependencies       -> {dependency_report}
-           -> Assess vulnerabilities  -> {vulnerability_report}
+           -> Tool node: check_packages -> {advisory_results}
+              -> Assess vulnerabilities -> {vulnerability_report}
 ```
 
-The tool runs once and every agent receives the same `{code_digest}`. Later agents also receive earlier reports.
+The code is read once and every agent receives the same `{code_digest}`. Later agents also receive earlier reports.
+The package lookup runs as its own Tool node: called by the agent, it failed with `422: Missing required input`.
 A node that needs `{code_digest}` must list **read_code** in **Execute After**, joined with AND.
 This version takes a **GitHub URL**. ZIP upload in the workflow is not tested yet.
 
