@@ -14,8 +14,8 @@ flowchart TD
     R -. code_digest .-> D
     R -. code_digest .-> C
     R -. code_digest .-> V
-    classDef new fill:#fff3cd,stroke:#b58900,color:#000
-    class C,V new
+    classDef todo fill:#fff3cd,stroke:#b58900,color:#000
+    class C,V todo
 ```
 
 Dotted lines carry `code_digest` to later nodes. On the AI Force canvas they may hide behind the boxes, so it can look like one straight line.
