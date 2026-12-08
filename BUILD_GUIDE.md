@@ -23,7 +23,7 @@ The text blocks in this guide (descriptions, test values) are typed or pasted in
 git clone https://github.com/AksshayMathew/aiforce-dotnet-agents.git
 ```
 
-Sign in to GitHub if asked, because the repository is private. Without Git, use **Code** > **Download ZIP** on the repository page.
+The repository is public, so no GitHub sign-in is needed. Without Git, use **Code** > **Download ZIP** on the repository page.
 
 ---
 
@@ -115,7 +115,7 @@ The prompt test has no tool attached, so ignore the quality of its reply.
 | 4 | Attach `OrderDesk.zip` and type `Summarize this` | Full report: two projects, .NET 8, three endpoints |
 | 5 | Attach `not-dotnet.zip` and type `Summarize this` | "No C#/.NET code was found..." |
 | 6 | Attach several `.cs` files from `OrderDesk` | Report on those files |
-| 7 | A public C# repository URL you are allowed to use | Full report |
+| 7 | `https://github.com/AksshayMathew/aiforce-dotnet-agents/tree/main/kit/1-sample-code/OrderDesk` | Full report, same as test 4 |
 
 Tests 4 to 6 show how AI Force handles attachments, which the documentation does not say.
 If ZIP is rejected or the agent cannot read it, photograph it. We will adjust.
