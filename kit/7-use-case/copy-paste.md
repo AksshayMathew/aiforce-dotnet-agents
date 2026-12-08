@@ -1,30 +1,99 @@
-# Use case: copy and paste
+# Use case: .NET Codebase Health Check
 
-Each grey block has a copy button at its top right. Paste it into the box named above it, **replacing** what is there.
+Each grey block has a copy button at its top right.
 
-## Do this now: fix the package check
+## How the flow should look
 
-**Why:** when the agent calls the lookup tool, AI Force answers `422: Missing required input: packages`, even though the agent sent the packages. So the workflow runs the tool itself, in its own **Tool node**, the same way `read_code` does, and hands the result to the agent.
+```mermaid
+flowchart TD
+    S([Start]) -->|user_input| R[read_code<br/>Tool]
+    R -->|code_digest| A[Summarize codebase<br/>Agent]
+    A -->|code_summary| D[Analyze dependencies<br/>Agent]
+    D -->|dependency_report| C[check_packages<br/>Tool, NEW]
+    C -->|advisory_results| V[Assess vulnerabilities<br/>Agent, CHANGED]
+    R -. code_digest .-> D
+    R -. code_digest .-> C
+    R -. code_digest .-> V
+    classDef new fill:#fff3cd,stroke:#b58900,color:#000
+    class C,V new
+```
 
-### Step 1. Add a Tool node
+Dotted lines carry `code_digest` to later nodes. On the AI Force canvas they may hide behind the boxes, so it can look like one straight line.
 
-| Field | Value |
-|---|---|
-| Node type | Tool |
-| Name | `check_packages` |
-| Tool | `dotnet_vulnerability_lookup` |
-| Execute After | **Analyze dependencies** AND **read_code** |
-| Output | `advisory_results` |
+## Check every node
 
-**packages** (the tool's input box)
+| # | Node | Type | Execute After (join with AND) | Output | To do |
+|---|---|---|---|---|---|
+| 1 | Start | Start | none | `user_input` (fixed) | check |
+| 2 | `read_code` | Tool | Start | `code_digest` | check |
+| 3 | Summarize codebase | Agentic | read_code | `code_summary` | check |
+| 4 | Analyze dependencies | Agentic | Summarize codebase, read_code | `dependency_report` | check |
+| 5 | `check_packages` | Tool | Analyze dependencies, read_code | `advisory_results` | **add** |
+| 6 | Assess vulnerabilities | Agentic | check_packages, Analyze dependencies, read_code | `vulnerability_report` | **change** |
+
+Click a node to open it and compare its boxes with the matching section below.
+
+## 2. read_code (check)
+
+Tool: `dotnet_code_ingest`
+
+**source**
+
+```text
+{user_input}
+```
+
+## 3. Summarize codebase (check)
+
+Agent: `dotnet_summarizer`
+
+**Task**
+
+```text
+Summarize the codebase. The input is a code digest already produced by dotnet_code_ingest, so do not call that tool. Search the knowledge base once, then write your report.
+```
+
+**Input**
 
 ```text
 {code_digest}
 ```
 
-### Step 2. Change the Assess vulnerabilities node
+## 4. Analyze dependencies (check)
 
-**Execute After:** **check_packages** AND **Analyze dependencies** AND **read_code**
+Agent: `dotnet_dependency_analyzer`
+
+**Task**
+
+```text
+Analyze the dependencies of this codebase.
+```
+
+**Input**
+
+```text
+CODE DIGEST:
+{code_digest}
+
+SUMMARY FROM PREVIOUS AGENT:
+{code_summary}
+```
+
+## 5. check_packages (ADD)
+
+**Why:** when the agent calls this tool itself, AI Force answers `422: Missing required input: packages`. So the workflow runs the tool, the same way `read_code` does.
+
+Click **New Node**. Node Type **Tool**, Node Name `check_packages`, Execute After **Analyze dependencies** AND **read_code**, Tool `dotnet_vulnerability_lookup`, Output `advisory_results`.
+
+**packages**
+
+```text
+{code_digest}
+```
+
+## 6. Assess vulnerabilities (CHANGE)
+
+Agent: `dotnet_vulnerability_assessor`. Add **check_packages** to Execute After, then replace the Task and the Input.
 
 **Task**
 
@@ -58,15 +127,15 @@ ADVISORY RESULTS:
 {advisory_results}
 ```
 
-### Step 3. Run it
+## Test
 
-Save both nodes, click **Save As Draft**, then **Test Workflow** with:
+Click **Save As Draft**, then **Test Workflow** with:
 
 ```text
 https://github.com/AksshayMathew/aiforce-dotnet-agents/tree/main/kit/1-sample-code/OrderDesk
 ```
 
-In **Trace**, the `check_packages` output should start with `STATUS: OK`.
+In **Trace**, the `check_packages` output should start with `STATUS: OK`. If it shows an error, photograph its input and output.
 
 Expected under "Vulnerable packages":
 
@@ -75,57 +144,9 @@ Expected under "Vulnerable packages":
 - System.Text.RegularExpressions 4.3.0: one High, fixed in 4.3.1
 - Swashbuckle.AspNetCore 6.5.0: none found
 
-If `check_packages` shows an error instead, photograph its input and output.
+## To find your draft again
 
-## The other nodes (no change)
-
-The **Start** node's output is always `user_input`.
-
-### read_code (Tool node)
-
-Tool `dotnet_code_ingest`, execute after **Start**, output `code_digest`.
-
-**source**
-
-```text
-{user_input}
-```
-
-### Summarize codebase
-
-Agent `dotnet_summarizer`, execute after **read_code**, output `code_summary`.
-
-**Task**
-
-```text
-Summarize the codebase. The input is a code digest already produced by dotnet_code_ingest, so do not call that tool. Search the knowledge base once, then write your report.
-```
-
-**Input**
-
-```text
-{code_digest}
-```
-
-### Analyze dependencies
-
-Agent `dotnet_dependency_analyzer`, execute after **Summarize codebase** AND **read_code**, output `dependency_report`.
-
-**Task**
-
-```text
-Analyze the dependencies of this codebase.
-```
-
-**Input**
-
-```text
-CODE DIGEST:
-{code_digest}
-
-SUMMARY FROM PREVIOUS AGENT:
-{code_summary}
-```
+Click the down arrow beside **Build Your Own Use Case**, then **Draft Use Cases**.
 
 ## Later: handle non-.NET input
 
@@ -158,7 +179,7 @@ The input is a result from dotnet_code_ingest that has no usable C# code. Give t
 {code_digest}
 ```
 
-### Test
+### Test and publish
 
 This address has no C# code, so only the "No C#/.NET code was found" message should appear:
 
