@@ -1,0 +1,6 @@
+# screen photos and local archives stay on this machine
+*.jpeg
+*.jpg
+*.png
+/kit-for-office-laptop.zip
+__pycache__/

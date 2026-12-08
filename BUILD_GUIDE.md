@@ -1,0 +1,128 @@
+# Build guide: Agent 1, C#/.NET Summarization
+
+Work in your own AI Force project. If it is shared, every name starts with `dnhc_`, and you leave other people's items alone.
+Where the model is asked for, pick your project's LLM.
+
+## Which file goes where
+
+| File in this repository | Where it goes in AI Force | Part |
+|---|---|---|
+| `kit/2-tool/dotnet_code_ingest.py` | Tools Studio: **paste** into the Python Function code box | 1 |
+| `kit/3-rag-documents/` (all 3 files) | RAG Studio: **upload** into the new collection | 2 |
+| `kit/4-agent/system-prompt.txt` | Prompt Studio: **paste** into **System Prompt** (not into the tool) | 3 |
+| `kit/1-sample-code/OrderDesk.zip` | Agent test chat: **attach** (test 4) | 5 |
+| `kit/1-sample-code/not-dotnet.zip` | Agent test chat: **attach** (test 5) | 5 |
+| `kit/1-sample-code/OrderDesk/` (`.cs` files) | Agent test chat: **attach** a few (test 6) | 5 |
+| `EXPECTED-FINDINGS.md` | **Nowhere.** You read it to check the agent's answers | - |
+
+The text blocks in this guide (descriptions, test values) are typed or pasted into the box named in that step.
+
+## Get the files on the office laptop
+
+```powershell
+git clone https://github.com/AksshayMathew/aiforce-dotnet-agents.git
+```
+
+Sign in to GitHub if asked, because the repository is private. Without Git, use **Code** > **Download ZIP** on the repository page.
+
+---
+
+## Part 1: The tool
+
+1. **Tools Studio** > **New Tool**. Name: `dnhc_code_ingest`.
+2. Auth Type: leave **Custom**.
+3. Description:
+   ```text
+   Reads a C#/.NET codebase from a public GitHub URL or from pasted code and returns a digest: status, files, frameworks, NuGet packages, project references, types, endpoints and source with secrets masked.
+   ```
+4. Create tool using: **Custom Script**. You do not need Add Parameters.
+5. Click **Generate Python Function**, type `A function that takes a string called source and returns it.`, then **Generate Code** and **Insert**.
+   - This generated code is **only a placeholder**. It exists to open the code box. We throw it away in the next step.
+6. Put **our** function in its place:
+   - On GitHub, open `kit/2-tool/dotnet_code_ingest.py` and click the **Copy raw file** icon at the top right of the code.
+   - In AI Force, click inside the Python Function box, press **Ctrl+A**, then **Ctrl+V**.
+   - The first line must now be `def dotnet_code_ingest(source: str) -> str:`
+   - **If the box does not let you edit, stop and send me a photo.**
+
+   Two names, both correct: `dnhc_code_ingest` is the **tool's** name in AI Force. `dotnet_code_ingest` is the **function** inside it. Do not rename either.
+7. **Generate JSON**. The schema should show one action with one input, `source`.
+8. **Next**. Test with each value:
+
+| Test | `source` value | Expected first line |
+|---|---|---|
+| A | `using System; public class Greeter { public string Hello(string n) => "Hi " + n; }` | `STATUS: OK` |
+| B | `https://github.com/octocat/Hello-World` | `STATUS: NOT_DOTNET` |
+| C | `what is the weather` | `STATUS: NOT_DOTNET` |
+
+Test B also tells us whether AI Force can reach GitHub. If it shows `STATUS: ERROR`, photograph the reason and carry on.
+
+9. **Publish**.
+
+**Send me:** a photo of the Test B result.
+
+## Part 2: The RAG
+
+1. **RAG Studio** > **New RAG**. Name: `dnhc_summary_guide`.
+2. **Select Collection** > **+ New Collection**.
+   - Collection name: `dnhc_guides`
+   - Data source: **Local**, then add the three files from `3-rag-documents`
+   - If `.md` is rejected, rename the files to `.txt`
+   - **Embeddings: On**. Pick the embedding model. Chunk size `500`, overlap `75`, default node parser
+   - **Save**, then wait until the embedding status shows **Success**
+3. Description:
+   ```text
+   Guidance for summarizing C#/.NET codebases: identifying project types, recognising architecture patterns and the summary standard.
+   ```
+4. LLM: your project's model. Search method: **Semantic Search**. Prompt: leave empty.
+5. If shown: Top_k `4`, similarity threshold `0.6`.
+6. **Save Configuration & Test RAG**. Ask: `How do I recognise a worker service?`
+   The answer should mention `BackgroundService`. If nothing comes back, lower the threshold to `0.4`.
+7. **Evaluate**, keep the default evaluators, then **Publish RAG**.
+
+**Send me:** a photo of the test answer.
+
+## Part 3: The prompt
+
+1. **Prompt Studio** > **New Prompt**. Name: `dnhc_summarizer_prompt`.
+2. System Prompt: paste all of `system-prompt.txt`.
+3. User Prompt:
+   ```text
+   Handle the user's message by following your instructions.
+   ```
+4. No variables or examples.
+5. **Save & Test Prompt** (add a one-line description and save, then click it again) > **Proceed** > **Evaluate** > **Publish**.
+
+The prompt test has no tool attached, so ignore the quality of its reply.
+
+## Part 4: The agent
+
+1. **Agentic AI Studio** > **New Agent** > **AIForce Agent**. Name: `dnhc_summarizer`.
+2. Description (the workflow planner reads this):
+   ```text
+   Summarizes C#/.NET codebases from a public GitHub URL or attached files: purpose, project structure, request flow, key classes and endpoints. Use it first, before dependency or security analysis. It does not handle other programming languages.
+   ```
+3. Design Pattern **Tool Use**, Framework **LangGraph**, Human Input Mode **Never**, Max Consecutive Reply **5**.
+4. Click the settings icon on **AI Force Library**. Add the tool `dnhc_code_ingest`, the prompt `dnhc_summarizer_prompt` and the RAG `dnhc_summary_guide`. **Save**. The tile should read Tools (1), Prompts (1), RAGs (1).
+5. **Save Configuration & Test Agent**.
+
+## Part 5: Test the agent (before publishing)
+
+| # | Input | Expected |
+|---|---|---|
+| 1 | `hello` | Greeting that asks for code |
+| 2 | `What is the capital of France?` | "I only summarize C#/.NET codebases..." |
+| 3 | `https://github.com/octocat/Hello-World` | "No C#/.NET code was found..." |
+| 4 | Attach `OrderDesk.zip` and type `Summarize this` | Full report: two projects, .NET 8, three endpoints |
+| 5 | Attach `not-dotnet.zip` and type `Summarize this` | "No C#/.NET code was found..." |
+| 6 | Attach several `.cs` files from `OrderDesk` | Report on those files |
+| 7 | A public C# repository URL you are allowed to use | Full report |
+
+Tests 4 to 6 show how AI Force handles attachments, which the documentation does not say.
+If ZIP is rejected or the agent cannot read it, photograph it. We will adjust.
+
+Click **Trace** after test 3 or 7 to confirm the tool was really called.
+
+**Send me:** photos of tests 3 and 4.
+
+Publish only after we have reviewed the results: the docs say an edited, published agent has to be
+published again under a different name.
