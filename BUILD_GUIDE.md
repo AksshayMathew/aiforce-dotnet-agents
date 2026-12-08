@@ -1,6 +1,6 @@
 # Build guide: Agent 1, C#/.NET Summarization
 
-Work in your own AI Force project. If it is shared, every name starts with `dnhc_`, and you leave other people's items alone.
+Work in your own AI Force project. If it is shared, use distinctive names and leave other people's items alone.
 Where the model is asked for, pick your project's LLM.
 
 ## Which file goes where
@@ -40,7 +40,7 @@ The repository is public, so no GitHub sign-in is needed. Without Git, use **Cod
 
 ## Part 1: The tool
 
-1. **Tools Studio** > **New Tool**. Name: `dnhc_code_ingest`.
+1. **Tools Studio** > **New Tool**. Name: `dotnet_code_ingest`.
 2. Auth Type: leave **Custom**.
 3. Description:
    ```text
@@ -55,7 +55,6 @@ The repository is public, so no GitHub sign-in is needed. Without Git, use **Cod
    - The first line must now be `def dotnet_code_ingest(source: str) -> str:`
    - **If the box does not let you edit, stop and send me a photo.**
 
-   Two names, both correct: `dnhc_code_ingest` is the **tool's** name in AI Force. `dotnet_code_ingest` is the **function** inside it. Do not rename either.
 7. **Generate JSON**. The schema should show one action with one input, `source`.
 8. **Next**. Test with each value:
 
@@ -73,18 +72,18 @@ Test B also tells us whether AI Force can reach GitHub. If it shows `STATUS: ERR
 
 ## Part 2: The RAG
 
-1. **RAG Studio** > **New RAG**. Name: `dnhc_summary_guide`.
+1. **RAG Studio** > **New RAG**. Name: `dotnet_summary_guide`.
 2. **Select Collection** > **+ New Collection**.
-   - Collection name: `dnhc_guides`
+   - Collection name: `dotnet_guide`
    - Data source: **Local**, then add the three files from `3-rag-documents`
-   - **Embeddings: On**. Pick the embedding model. Chunk size `500`, overlap `75`, default node parser
+   - **Embeddings: On**. Pick the embedding model. Chunk size `200`, overlap `30`, default node parser
    - **Save**, then wait until the embedding status shows **Success**
 3. Description:
    ```text
    Guidance for summarizing C#/.NET codebases: identifying project types, recognising architecture patterns and the summary standard.
    ```
 4. LLM: your project's model. Search method: **Semantic Search**. Prompt: leave empty.
-5. If shown: Top_k `4`, similarity threshold `0.6`.
+5. If shown: Top_k `3`, similarity threshold `0.6`.
 6. **Save Configuration & Test RAG**. Ask: `How do I recognise a worker service?`
    The answer should mention `BackgroundService`. If nothing comes back, lower the threshold to `0.4`.
 7. **Evaluate**, keep the default evaluators, then **Publish RAG**.
@@ -100,7 +99,9 @@ Test B also tells us whether AI Force can reach GitHub. If it shows `STATUS: ERR
    Handle the user's message by following your instructions.
    ```
 4. No variables or examples.
-5. **Save & Test Prompt** (add a one-line description and save, then click it again) > **Proceed** > **Evaluate** > **Publish**.
+5. **Save & Test Prompt** (add a one-line description and save, then click it again) > **Proceed**. Wait for a reply.
+6. **Evaluate**. Leave **LLM Judge** off. Under **Basic Evaluators**, select only the two toxicity or bias checks, which need no dataset.
+7. **Run Evaluation**. When it completes, **Publish** is enabled.
 
 The prompt test has no tool attached, so ignore the quality of its reply.
 
@@ -112,7 +113,7 @@ The prompt test has no tool attached, so ignore the quality of its reply.
    Summarizes C#/.NET codebases from a public GitHub URL or attached files: purpose, project structure, request flow, key classes and endpoints. Use it first, before dependency or security analysis. It does not handle other programming languages.
    ```
 3. Design Pattern **Tool Use**, Framework **LangGraph**, Human Input Mode **Never**, Max Consecutive Reply **5**.
-4. Click the settings icon on **AI Force Library**. Add the tool `dnhc_code_ingest`, the prompt `dnhc_summarizer_prompt` and the RAG `dnhc_summary_guide`. **Save**. The tile should read Tools (1), Prompts (1), RAGs (1).
+4. Click the settings icon on **AI Force Library**. Add the tool `dotnet_code_ingest`, the prompt `dnhc_summarizer_prompt` and the RAG `dotnet_summary_guide`. **Save**. The tile should read Tools (1), Prompts (1), RAGs (1).
 5. **Save Configuration & Test Agent**.
 
 ## Part 5: Test the agent (before publishing)
