@@ -2,6 +2,14 @@
 
 Each grey block has a copy button at its top right.
 
+## Fix a jumbled report or a failed package check
+
+1. Add the `check_packages` node and update **Assess vulnerabilities** (sections 5 and 6 below).
+2. In **Prompt Studio**, open `dotnet_vulnerability_prompt`. Replace the whole System Prompt with [this file](../6-vulnerability-agent/system-prompt.txt) (use its **Copy raw file** button), save and publish.
+3. Run the workflow again.
+
+If a table still appears, the agent is still using the old prompt. Create a new agent `dotnet_vulnerability_assessor_v2` with the same settings and the updated prompt, publish it, and select it in the **Assess vulnerabilities** node.
+
 ## How the flow should look
 
 ```mermaid
