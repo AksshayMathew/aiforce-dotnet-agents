@@ -13,8 +13,8 @@ def dotnet_code_ingest(source: str) -> str:
     import io
     import re
     import zipfile
-    from urllib.parse import quote, urlparse
-    from urllib.request import Request, urlopen
+
+    import requests
 
     MAX_DOWNLOAD = 25 * 1024 * 1024
     MAX_FILE = 200 * 1024
@@ -39,13 +39,22 @@ def dotnet_code_ingest(source: str) -> str:
             return True
         return name.startswith("appsettings") and name.endswith(".json")
 
+    def split_url(url):
+        match = re.match(r"(?i)^https://([^/?#]+)([^?#]*)", url)
+        return (match.group(1).lower(), match.group(2)) if match else ("", "")
+
     def fetch(url):
-        request = Request(url, headers={"User-Agent": "dotnet-code-ingest"})
-        with urlopen(request, timeout=30) as response:
-            data = response.read(MAX_DOWNLOAD + 1)
-        if len(data) > MAX_DOWNLOAD:
-            raise ValueError("The download is larger than 25 MB. Point to a smaller folder or repository.")
-        return data
+        with requests.get(url, headers={"User-Agent": "dotnet-code-ingest"}, timeout=30, stream=True) as response:
+            response.raise_for_status()
+            final_host = split_url(response.url)[0]
+            if final_host not in HOSTS and not final_host.endswith(".githubusercontent.com"):
+                raise ValueError("The URL redirected outside GitHub.")
+            data = bytearray()
+            for chunk in response.iter_content(65536):
+                data.extend(chunk)
+                if len(data) > MAX_DOWNLOAD:
+                    raise ValueError("The download is larger than 25 MB. Point to a smaller folder or repository.")
+        return bytes(data)
 
     def read_zip(data, folder):
         files, other = {}, []
@@ -69,12 +78,11 @@ def dotnet_code_ingest(source: str) -> str:
         return files, other
 
     def load_url(url):
-        parsed = urlparse(url)
-        host = (parsed.hostname or "").lower()
-        if parsed.scheme != "https" or host not in HOSTS:
+        host, path = split_url(url)
+        if host not in HOSTS:
             raise ValueError("Only https GitHub URLs are supported.")
-        parts = [p for p in parsed.path.split("/") if p]
-        if host in ("codeload.github.com", "raw.githubusercontent.com") or parsed.path.lower().endswith(".zip"):
+        parts = [p for p in path.split("/") if p]
+        if host in ("codeload.github.com", "raw.githubusercontent.com") or path.lower().endswith(".zip"):
             data = fetch(url)
             if data[:2] == b"PK":
                 return read_zip(data, "")
@@ -92,7 +100,7 @@ def dotnet_code_ingest(source: str) -> str:
                 ref, folder = "HEAD", ""
                 if len(parts) > 3 and parts[2] == "tree":
                     ref, folder = parts[3], "/".join(parts[4:])
-                data = fetch("https://codeload.github.com/%s/%s/zip/%s" % (owner, repo, quote(ref)))
+                data = fetch("https://codeload.github.com/%s/%s/zip/%s" % (owner, repo, ref))
                 return read_zip(data, folder)
         if is_dotnet(name):
             return {name: data.decode("utf-8-sig", "replace")}, []
@@ -148,8 +156,8 @@ def dotnet_code_ingest(source: str) -> str:
     except zipfile.BadZipFile:
         return error("The download is not a valid ZIP file.")
     except Exception as exc:
-        code = getattr(exc, "code", None)
-        if code == 404:
+        status = getattr(getattr(exc, "response", None), "status_code", None)
+        if status == 404:
             return error("Not found (404). Check the URL; private repositories are not supported.")
         return error("Could not read the input: %s" % exc)
 
