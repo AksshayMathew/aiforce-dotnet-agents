@@ -10,6 +10,8 @@ def dotnet_code_ingest(source: str) -> str:
         A digest whose first line is "STATUS: OK", "STATUS: PARTIAL",
         "STATUS: NOT_DOTNET" or "STATUS: ERROR".
     """
+    # Keep this as ONE function with no inner functions: the AI Force agent
+    # runtime fails with NameError on helper functions.
     import io
     import re
     import zipfile
@@ -25,141 +27,106 @@ def dotnet_code_ingest(source: str) -> str:
     SKIP_DIRS = {"bin", "obj", ".git", ".vs", "node_modules", "packages", "testresults"}
     OTHER_CODE = (".py", ".js", ".ts", ".jsx", ".tsx", ".java", ".go", ".rb", ".php",
                   ".cpp", ".c", ".rs", ".kt", ".swift", ".vb", ".fs")
-
-    def error(message):
-        return "STATUS: ERROR\nREASON: " + message
-
-    def is_dotnet(path):
-        name = path.lower().rsplit("/", 1)[-1]
-        if name.endswith((".designer.cs", ".g.cs", ".g.i.cs", ".assemblyinfo.cs")):
-            return False
-        if name.endswith((".cs", ".csproj", ".sln", ".slnx", ".razor", ".cshtml")):
-            return True
-        if name in ("packages.config", "global.json", "directory.packages.props", "directory.build.props"):
-            return True
-        return name.startswith("appsettings") and name.endswith(".json")
-
-    def split_url(url):
-        match = re.match(r"(?i)^https://([^/?#]+)([^?#]*)", url)
-        return (match.group(1).lower(), match.group(2)) if match else ("", "")
-
-    def fetch(url):
-        with requests.get(url, headers={"User-Agent": "dotnet-code-ingest"}, timeout=30, stream=True) as response:
-            response.raise_for_status()
-            final_host = split_url(response.url)[0]
-            if final_host not in HOSTS and not final_host.endswith(".githubusercontent.com"):
-                raise ValueError("The URL redirected outside GitHub.")
-            data = bytearray()
-            for chunk in response.iter_content(65536):
-                data.extend(chunk)
-                if len(data) > MAX_DOWNLOAD:
-                    raise ValueError("The download is larger than 25 MB. Point to a smaller folder or repository.")
-        return bytes(data)
-
-    def read_zip(data, folder):
-        files, other = {}, []
-        with zipfile.ZipFile(io.BytesIO(data)) as archive:
-            entries = [i for i in archive.infolist() if not i.is_dir()]
-            roots = {i.filename.split("/", 1)[0] for i in entries if "/" in i.filename}
-            strip = len(roots) == 1 and all("/" in i.filename for i in entries)
-            for info in entries:
-                path = info.filename.split("/", 1)[1] if strip else info.filename
-                if folder and not (path == folder or path.startswith(folder + "/")):
-                    continue
-                if any(part.lower() in SKIP_DIRS for part in path.split("/")[:-1]):
-                    continue
-                if is_dotnet(path):
-                    if info.file_size <= MAX_FILE and len(files) < MAX_FILES:
-                        files[path] = archive.read(info).decode("utf-8-sig", "replace")
-                    else:
-                        other.append(path + " (skipped: too large or too many files)")
-                else:
-                    other.append(path)
-        return files, other
-
-    def load_url(url):
-        host, path = split_url(url)
-        if host not in HOSTS:
-            raise ValueError("Only https GitHub URLs are supported.")
-        parts = [p for p in path.split("/") if p]
-        if host in ("codeload.github.com", "raw.githubusercontent.com") or path.lower().endswith(".zip"):
-            data = fetch(url)
-            if data[:2] == b"PK":
-                return read_zip(data, "")
-            name = parts[-1] if parts else "file"
-        else:
-            if len(parts) < 2:
-                raise ValueError("The URL must include an owner and a repository name.")
-            owner, repo = parts[0], parts[1]
-            if repo.endswith(".git"):
-                repo = repo[:-4]
-            if len(parts) > 4 and parts[2] == "blob":
-                data = fetch("https://raw.githubusercontent.com/%s/%s/%s" % (owner, repo, "/".join(parts[3:])))
-                name = parts[-1]
-            else:
-                ref, folder = "HEAD", ""
-                if len(parts) > 3 and parts[2] == "tree":
-                    ref, folder = parts[3], "/".join(parts[4:])
-                data = fetch("https://codeload.github.com/%s/%s/zip/%s" % (owner, repo, ref))
-                return read_zip(data, folder)
-        if is_dotnet(name):
-            return {name: data.decode("utf-8-sig", "replace")}, []
-        return {}, [name]
-
-    def load_text(text):
-        chunks = re.split(r"(?m)^=== FILE: (.+?) ===[ \t]*$", text)
-        if len(chunks) > 1:
-            files, other = {}, []
-            for path, body in zip(chunks[1::2], chunks[2::2]):
-                path = path.strip().replace("\\", "/")
-                if is_dotnet(path):
-                    files[path] = body.strip("\r\n")
-                else:
-                    other.append(path)
-            return files, other
-        if "<Project" in text and "Sdk=" in text:
-            return {"pasted.csproj": text}, []
-        looks_csharp = (re.search(r"\busing\s+[A-Z][\w.]*\s*;|\bnamespace\s+[A-Z][\w.]*", text)
-                        or re.search(r"\b(public|internal|private)\s+(static\s+|sealed\s+|abstract\s+|partial\s+)*"
-                                     r"(class|record|interface|struct|enum)\s+\w+", text)
-                        and not re.search(r"\bimport\s+java|\bextends\b|\bSystem\.out\.", text))
-        if looks_csharp:
-            return {"pasted.cs": text}, []
-        return {}, ["pasted text"]
-
-    secrets_found = []
-
-    def mask(path, text):
-        patterns = (
-            r"(?i)((?:password|pwd|accountkey|sharedaccesskey)\s*=\s*)([^;\"'\s]+)",
-            r"(?i)((?:password|passwd|secret|apikey|api_key|accesskey|token|clientsecret)\w*\"?\s*[:=]\s*\")"
-            r"([^\"\r\n]{4,})",
-            r"()(-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]+?-----END [A-Z ]*PRIVATE KEY-----)",
-        )
-        for pattern in patterns:
-            def replace(match):
-                line = text_now.count("\n", 0, match.start()) + 1
-                secrets_found.append("%s line %d" % (path, line))
-                return match.group(1) + "[MASKED SECRET]"
-            text_now = text
-            text = re.sub(pattern, replace, text)
-        return text
+    URL_PARTS = r"(?i)^https://([^/?#]+)([^?#]*)"
+    DOTNET_FILE = (r"(?i)(\.(cs|csproj|sln|slnx|razor|cshtml)"
+                   r"|(^|/)(packages\.config|global\.json|directory\.packages\.props|directory\.build\.props)"
+                   r"|(^|/)appsettings[^/]*\.json)$")
+    GENERATED_FILE = r"(?i)\.(designer|g|g\.i|assemblyinfo)\.cs$"
 
     source = (source or "").strip().strip("`<>")
     if not source:
-        return error("No input. Provide a public GitHub URL or C# code.")
+        return "STATUS: ERROR\nREASON: No input. Provide a public GitHub URL or C# code."
+
+    files, other = {}, []
     try:
         if re.match(r"(?i)^https?://\S+$", source):
-            files, other = load_url(source)
+            # 1. Work out what to download.
+            match = re.match(URL_PARTS, source)
+            host, url_path = (match.group(1).lower(), match.group(2)) if match else ("", "")
+            if host not in HOSTS:
+                return "STATUS: ERROR\nREASON: Only https GitHub URLs are supported."
+            parts = [p for p in url_path.split("/") if p]
+            target, folder, name = source, "", parts[-1] if parts else "file"
+            if not (host in ("codeload.github.com", "raw.githubusercontent.com")
+                    or url_path.lower().endswith(".zip")):
+                if len(parts) < 2:
+                    return "STATUS: ERROR\nREASON: The URL must include an owner and a repository name."
+                owner, repo = parts[0], parts[1]
+                if repo.endswith(".git"):
+                    repo = repo[:-4]
+                if len(parts) > 4 and parts[2] == "blob":
+                    target = "https://raw.githubusercontent.com/%s/%s/%s" % (owner, repo, "/".join(parts[3:]))
+                else:
+                    ref = "HEAD"
+                    if len(parts) > 3 and parts[2] == "tree":
+                        ref, folder = parts[3], "/".join(parts[4:])
+                    target = "https://codeload.github.com/%s/%s/zip/%s" % (owner, repo, ref)
+
+            # 2. Download it.
+            with requests.get(target, headers={"User-Agent": "dotnet-code-ingest"},
+                              timeout=30, stream=True) as response:
+                response.raise_for_status()
+                final = re.match(URL_PARTS, response.url)
+                final_host = final.group(1).lower() if final else ""
+                if final_host not in HOSTS and not final_host.endswith(".githubusercontent.com"):
+                    return "STATUS: ERROR\nREASON: The URL redirected outside GitHub."
+                data = bytearray()
+                for chunk in response.iter_content(65536):
+                    data.extend(chunk)
+                    if len(data) > MAX_DOWNLOAD:
+                        return ("STATUS: ERROR\nREASON: The download is larger than 25 MB. "
+                                "Point to a smaller folder or repository.")
+            data = bytes(data)
+
+            # 3. Unpack it.
+            if data[:2] == b"PK":
+                with zipfile.ZipFile(io.BytesIO(data)) as archive:
+                    entries = [i for i in archive.infolist() if not i.is_dir()]
+                    roots = {i.filename.split("/", 1)[0] for i in entries if "/" in i.filename}
+                    strip = len(roots) == 1 and all("/" in i.filename for i in entries)
+                    for info in entries:
+                        path = info.filename.split("/", 1)[1] if strip else info.filename
+                        if folder and not (path == folder or path.startswith(folder + "/")):
+                            continue
+                        if any(part.lower() in SKIP_DIRS for part in path.split("/")[:-1]):
+                            continue
+                        if not re.search(DOTNET_FILE, path) or re.search(GENERATED_FILE, path):
+                            other.append(path)
+                        elif info.file_size <= MAX_FILE and len(files) < MAX_FILES:
+                            files[path] = archive.read(info).decode("utf-8-sig", "replace")
+                        else:
+                            other.append(path + " (skipped: too large or too many files)")
+            elif target.lower().split("?")[0].endswith(".zip") or "/zip/" in target:
+                return "STATUS: ERROR\nREASON: The download is not a valid ZIP file."
+            elif re.search(DOTNET_FILE, name) and not re.search(GENERATED_FILE, name):
+                files[name] = data.decode("utf-8-sig", "replace")
+            else:
+                other.append(name)
         else:
-            files, other = load_text(source)
+            # Text input: several marked files, a project file, or a piece of C#.
+            chunks = re.split(r"(?m)^=== FILE: (.+?) ===[ \t]*$", source)
+            if len(chunks) > 1:
+                for path, body in zip(chunks[1::2], chunks[2::2]):
+                    path = path.strip().replace("\\", "/")
+                    if re.search(DOTNET_FILE, path) and not re.search(GENERATED_FILE, path):
+                        files[path] = body.strip("\r\n")
+                    else:
+                        other.append(path)
+            elif "<Project" in source and "Sdk=" in source:
+                files["pasted.csproj"] = source
+            elif (re.search(r"\busing\s+[A-Z][\w.]*\s*;|\bnamespace\s+[A-Z][\w.]*", source)
+                  or re.search(r"\b(public|internal|private)\s+(static\s+|sealed\s+|abstract\s+|partial\s+)*"
+                               r"(class|record|interface|struct|enum)\s+\w+", source)
+                  and not re.search(r"\bimport\s+java|\bextends\b|\bSystem\.out\.", source)):
+                files["pasted.cs"] = source
+            else:
+                other.append("pasted text")
     except zipfile.BadZipFile:
-        return error("The download is not a valid ZIP file.")
+        return "STATUS: ERROR\nREASON: The download is not a valid ZIP file."
     except Exception as exc:
-        status = getattr(getattr(exc, "response", None), "status_code", None)
-        if status == 404:
-            return error("Not found (404). Check the URL; private repositories are not supported.")
-        return error("Could not read the input: %s" % exc)
+        if getattr(getattr(exc, "response", None), "status_code", None) == 404:
+            return "STATUS: ERROR\nREASON: Not found (404). Check the URL; private repositories are not supported."
+        return "STATUS: ERROR\nREASON: Could not read the input: %s" % exc
 
     code_files = [p for p in files if p.lower().endswith((".cs", ".csproj", ".razor", ".cshtml", ".sln", ".slnx"))]
     if not code_files:
@@ -167,7 +134,22 @@ def dotnet_code_ingest(source: str) -> str:
         return "STATUS: NOT_DOTNET\nREASON: No C#/.NET files found.\nFILES_SEEN: " + seen
 
     foreign = [p for p in other if p.lower().endswith(OTHER_CODE)]
-    files = {path: mask(path, text) for path, text in sorted(files.items())}
+
+    # Mask secrets before any code leaves the tool.
+    secrets_found = []
+    secret_patterns = (
+        r"(?i)((?:password|pwd|accountkey|sharedaccesskey)\s*=\s*)([^;\"'\s]+)",
+        r"(?i)((?:password|passwd|secret|apikey|api_key|accesskey|token|clientsecret)\w*\"?\s*[:=]\s*\")"
+        r"([^\"\r\n]{4,})",
+        r"()(-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]+?-----END [A-Z ]*PRIVATE KEY-----)",
+    )
+    files = {path: files[path] for path in sorted(files)}
+    for path in files:
+        for pattern in secret_patterns:
+            for found in re.finditer(pattern, files[path]):
+                line = files[path].count("\n", 0, found.start()) + 1
+                secrets_found.append("%s line %d" % (path, line))
+            files[path] = re.sub(pattern, r"\1[MASKED SECRET]", files[path])
 
     frameworks, packages, references, types, endpoints = [], [], [], [], []
     for path, text in files.items():
@@ -197,37 +179,39 @@ def dotnet_code_ingest(source: str) -> str:
             for verb, route in re.findall(r"\.Map(Get|Post|Put|Patch|Delete)\(\s*\"([^\"]*)\"", text):
                 endpoints.append("%s %s (%s)" % (verb.upper(), route, path))
 
-    def section(title, items, limit=150):
-        lines = ["", title + ":"] + ["- " + item for item in items[:limit]]
-        if len(items) > limit:
-            lines.append("- ... and %d more" % (len(items) - limit))
-        if not items:
-            lines.append("- none found")
-        return lines
-
     out = ["STATUS: " + ("PARTIAL" if foreign else "OK")]
-    out += section("DOTNET_FILES (%d)" % len(files), list(files))
-    out += section("NON_DOTNET_CODE_SKIPPED", foreign, 30)
-    out += section("TARGET_FRAMEWORKS", frameworks)
-    out += section("NUGET_PACKAGES", packages)
-    out += section("PROJECT_REFERENCES", references)
-    out += section("TYPES", types)
-    out += section("HTTP_ENDPOINTS", endpoints)
-    out += section("POSSIBLE_HARDCODED_SECRETS (values masked)", sorted(set(secrets_found)))
+    for title, items, limit in (
+            ("DOTNET_FILES (%d)" % len(files), list(files), 150),
+            ("NON_DOTNET_CODE_SKIPPED", foreign, 30),
+            ("TARGET_FRAMEWORKS", frameworks, 150),
+            ("NUGET_PACKAGES", packages, 150),
+            ("PROJECT_REFERENCES", references, 150),
+            ("TYPES", types, 150),
+            ("HTTP_ENDPOINTS", endpoints, 150),
+            ("POSSIBLE_HARDCODED_SECRETS (values masked)", sorted(set(secrets_found)), 150)):
+        out += ["", title + ":"] + ["- " + item for item in items[:limit]]
+        if len(items) > limit:
+            out.append("- ... and %d more" % (len(items) - limit))
+        if not items:
+            out.append("- none found")
 
-    def priority(path):
+    # Most informative files first, in case the size limit is reached.
+    ranked = []
+    for path in files:
         name = path.lower().rsplit("/", 1)[-1]
         if name.endswith((".csproj", ".props")) or name in ("program.cs", "startup.cs"):
-            return 0
-        if re.search(r"controller|service|repository|context|handler|endpoint", name):
-            return 1
-        if re.search(r"test|migration", path.lower()):
-            return 3
-        return 2
+            rank = 0
+        elif re.search(r"controller|service|repository|context|handler|endpoint", name):
+            rank = 1
+        elif re.search(r"test|migration", path.lower()):
+            rank = 3
+        else:
+            rank = 2
+        ranked.append((rank, path))
 
     out += ["", "SOURCE:"]
     used, left_out = 0, []
-    for path in sorted(files, key=lambda p: (priority(p), p)):
+    for rank, path in sorted(ranked):
         if path.lower().endswith((".sln", ".slnx")):
             continue
         body = files[path]
@@ -239,5 +223,7 @@ def dotnet_code_ingest(source: str) -> str:
         used += len(body)
         out.append("=== FILE: %s ===\n%s" % (path, body))
     if left_out:
-        out += section("SOURCE_NOT_INCLUDED (size limit)", left_out, 40)
+        out += ["", "SOURCE_NOT_INCLUDED (size limit):"] + ["- " + p for p in left_out[:40]]
+        if len(left_out) > 40:
+            out.append("- ... and %d more" % (len(left_out) - 40))
     return "\n".join(out)

@@ -107,12 +107,12 @@ The prompt test has no tool attached, so ignore the quality of its reply.
 
 ## Part 4: The agent
 
-1. **Agentic AI Studio** > **New Agent** > **AIForce Agent**. Name: `dnhc_summarizer`.
+1. **Agentic AI Studio** > **New Agent** > **AIForce Agent**. Name: `dotnet_summarizer`.
 2. Description (the workflow planner reads this):
    ```text
    Summarizes C#/.NET codebases from a public GitHub URL or attached files: purpose, project structure, request flow, key classes and endpoints. Use it first, before dependency or security analysis. It does not handle other programming languages.
    ```
-3. Design Pattern **Tool Use**, Framework **LangGraph**, Human Input Mode **Never**, Max Consecutive Reply **5**.
+3. Design Pattern **Tool Use**, Framework **LangGraph**, Human Input Mode **Never**, Max Consecutive Reply **10**.
 4. Click the settings icon on **AI Force Library**. Add the tool `dotnet_code_ingest`, the prompt `dnhc_summarizer_prompt` and the RAG `dotnet_summary_guide`. **Save**. The tile should read Tools (1), Prompts (1), RAGs (1).
 5. **Save Configuration & Test Agent**.
 
@@ -127,6 +127,9 @@ The prompt test has no tool attached, so ignore the quality of its reply.
 | 5 | Attach `not-dotnet.zip` and type `Summarize this` | "No C#/.NET code was found..." |
 | 6 | Attach several `.cs` files from `OrderDesk` | Report on those files |
 | 7 | `https://github.com/AksshayMathew/aiforce-dotnet-agents/tree/main/kit/1-sample-code/OrderDesk` | Full report, same as test 4 |
+
+A ZIP can also be read by URL, which goes through the tool:
+`https://github.com/AksshayMathew/aiforce-dotnet-agents/raw/main/kit/1-sample-code/OrderDesk.zip`
 
 Tests 4 to 6 show how AI Force handles attachments, which the documentation does not say.
 If ZIP is rejected or the agent cannot read it, photograph it. We will adjust.
