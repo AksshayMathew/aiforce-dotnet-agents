@@ -179,3 +179,47 @@ No tool and no RAG. It needs only a prompt.
 | 3 | Attach `not-dotnet.zip` | "No C#/.NET code was found..." |
 
 For test 2, compare with the **Dependencies** section of `EXPECTED-FINDINGS.md`.
+
+---
+
+# Agent 3: Vulnerability Assessment
+
+It has a tool, because a model's memory of security advisories is out of date and can be wrong.
+The tool sends only package names and versions to the public OSV database (osv.dev).
+Do not use it on code with private internal package names without your company's approval.
+
+## Tool
+
+1. **Tools Studio** > **New Tool**. Name: `dotnet_vulnerability_lookup`.
+2. Description:
+   ```text
+   Looks up published security advisories for NuGet packages and versions in the OSV database.
+   ```
+3. **Custom Script**. Generate a placeholder function, **Insert**, then replace all of it with `kit/6-vulnerability-agent/dotnet_vulnerability_lookup.py`.
+4. **Generate JSON** (one input, `packages`) > **Next**.
+5. Test with `Newtonsoft.Json 12.0.1; System.Data.SqlClient 4.8.0`. Expect `STATUS: OK`, with advisories for both.
+6. **Publish**.
+
+## Prompt
+
+Create `dotnet_vulnerability_prompt` with `kit/6-vulnerability-agent/system-prompt.txt` as the System Prompt and the same User Prompt as before. Test, evaluate, publish.
+
+## Agent
+
+1. Name: `dotnet_vulnerability_assessor`.
+2. Description:
+   ```text
+   Assesses the security of C#/.NET codebases: known advisories for NuGet packages and weaknesses in code and configuration, with fixes. Use it last, after summarization and dependency analysis.
+   ```
+3. Design Pattern **Tool Use**, Framework **LangGraph**, Human Input Mode **Never**, Max Consecutive Reply **10**.
+4. **AI Force Library**: the tool and the prompt.
+
+## Tests
+
+| # | Input | Expected |
+|---|---|---|
+| 1 | `hello` | Asks for a ZIP file |
+| 2 | Attach `OrderDesk.zip`, type `Assess the vulnerabilities` | Matches the **Vulnerabilities planted** section of `EXPECTED-FINDINGS.md` |
+| 3 | Attach `not-dotnet.zip` | "No C#/.NET code was found..." |
+
+In test 2, **Trace** should show the tool call.
